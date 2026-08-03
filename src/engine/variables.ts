@@ -53,6 +53,24 @@ export function interpolate(template: string, ctx: ExecutionContext): string {
   });
 }
 
+/** Escape a value for insertion inside a JSON string literal (e.g. `"{{var}}"`). */
+function formatJsonTemplateValue(value: unknown): string {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return JSON.stringify(String(value)).slice(1, -1);
+}
+
+function interpolateForJson(template: string, ctx: ExecutionContext): string {
+  return template.replace(VAR_PATTERN, (_match, rawPath: string) => {
+    const value = resolveRef(rawPath, ctx);
+    return formatJsonTemplateValue(value);
+  });
+}
+
 export function parseJsonTemplate(
   jsonStr: string,
   ctx: ExecutionContext,
@@ -62,8 +80,14 @@ export function parseJsonTemplate(
     return {};
   }
 
-  const interpolated = interpolate(trimmed, ctx);
-  const parsed = JSON.parse(interpolated) as unknown;
+  const interpolated = interpolateForJson(trimmed, ctx);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(interpolated);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'JSON 解析失败';
+    throw new Error(`变量模板 JSON 无效: ${message}`);
+  }
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('变量模板必须是 JSON 对象');
